@@ -23,15 +23,27 @@
         </Grid.Background>
 
         <StackPanel Margin="30">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,25">
-                <Border Width="45" Height="45" Background="#2E86DE" CornerRadius="10">
-                    <TextBlock Text="K" Foreground="White" FontSize="28" FontWeight="Black" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                </Border>
-                <StackPanel Margin="15,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="KOREBRIDGE" FontSize="22" FontWeight="Black" Foreground="#222F3E"/>
-                    <TextBlock Text="SYSTEMS INTERFACE v1.0" FontSize="10" Foreground="#54a0ff" FontWeight="Bold"/>
+            <Grid Margin="0,0,0,25">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Border Width="45" Height="45" Background="#2E86DE" CornerRadius="10">
+                        <TextBlock Text="K" Foreground="White" FontSize="28" FontWeight="Black" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Margin="15,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="KOREBRIDGE" FontSize="22" FontWeight="Black" Foreground="#222F3E"/>
+                        <TextBlock Text="SYSTEMS INTERFACE v1.0" FontSize="10" Foreground="#54a0ff" FontWeight="Bold"/>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
+
+                <Button x:Name="btnHelp" Content="❓ HELP" HorizontalAlignment="Right" VerticalAlignment="Top" 
+                        Width="65" Height="25" Background="#dfe6e9" Foreground="#2d3436" 
+                        FontSize="10" FontWeight="Bold" Cursor="Hand" Click="btnHelp_Click">
+                    <Button.Resources>
+                        <Style TargetType="Border">
+                            <Setter Property="CornerRadius" Value="5"/>
+                        </Style>
+                    </Button.Resources>
+                </Button>
+            </Grid>
 
             <Border Background="White" CornerRadius="15" Padding="20" BorderBrush="#D1D8E0" BorderThickness="1">
                 <Border.Effect>

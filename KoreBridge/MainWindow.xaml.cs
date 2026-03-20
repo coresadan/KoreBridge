@@ -5,8 +5,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Collections.Generic;
-using Microsoft.Win32;
 using System.Windows.Threading;
+using System.Diagnostics;
 
 namespace KoreBridge
 {
@@ -21,18 +21,29 @@ namespace KoreBridge
             InitializeComponent();
             CargarPuertosDisponibles();
 
-            // Auto-Deploy inicial para la interfaz (2 segundos de espera)
-            DispatcherTimer autoInicioTimer = new DispatcherTimer();
-            autoInicioTimer.Interval = TimeSpan.FromSeconds(2);
-            autoInicioTimer.Tick += (s, e) => {
-                autoInicioTimer.Stop();
-                if (!_entrada.IsOpen)
+            // TIMER DE ESTADO: Solo verifica si el motor de fondo existe para informar al usuario.
+            // NO inicia ninguna conexión de forma automática.
+            DispatcherTimer statusCheckTimer = new DispatcherTimer();
+            statusCheckTimer.Interval = TimeSpan.FromSeconds(2);
+            statusCheckTimer.Tick += (s, e) => {
+                statusCheckTimer.Stop();
+
+                string rutaBat = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MotorPuente.bat");
+
+                if (File.Exists(rutaBat))
                 {
-                    Log("Iniciando Auto-Deploy de interfaz...");
-                    btnControl_Click(null, null);
+                    Log("SYSTEM: Persistent Engine detected (Background).");
+                    txtStatus.Text = "Status: Engine Running in Background";
+                    txtStatus.Foreground = Brushes.DeepSkyBlue;
+                }
+                else
+                {
+                    Log("Status: System Ready. Manual deployment available.");
+                    txtStatus.Text = "Status: Ready";
+                    txtStatus.Foreground = Brushes.Gray;
                 }
             };
-            autoInicioTimer.Start();
+            statusCheckTimer.Start();
         }
 
         private void CargarPuertosDisponibles()
@@ -45,7 +56,7 @@ namespace KoreBridge
             cbSalida.ItemsSource = puertos;
             cbSalida2.ItemsSource = listaSalida2;
 
-            // Recuperar memoria de puertos seleccionados anteriormente
+            // Recuperar puertos guardados
             if (puertos.Contains(Properties.Settings.Default.PuertoIn))
                 cbEntrada.SelectedItem = Properties.Settings.Default.PuertoIn;
             else if (puertos.Length > 0) cbEntrada.SelectedIndex = 0;
@@ -59,12 +70,34 @@ namespace KoreBridge
             else cbSalida2.SelectedIndex = 0;
         }
 
-        // --- MOTOR PERSISTENTE: GENERAR BAT Y ACCESO DIRECTO ---
+        // --- BOTÓN MANUAL PDF ---
+        private void btnHelp_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string rutaManual = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Manual.pdf");
+                if (File.Exists(rutaManual))
+                {
+                    Process.Start(new ProcessStartInfo(rutaManual) { UseShellExecute = true });
+                    Log("Opening technical manual...");
+                }
+                else
+                {
+                    MessageBox.Show("Manual.pdf not found in the application folder.", "Help", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex) { Log("Manual error: " + ex.Message); }
+        }
+
+        // --- MOTOR PERSISTENTE: ARM BRIDGE ---
         private void btnInstalarMotor_Click(object sender, RoutedEventArgs e)
         {
             try
             {
                 if (cbEntrada.SelectedItem == null || cbSalida.SelectedItem == null) return;
+
+                // Importante: Detener el puente de la interfaz para que el motor tenga los puertos libres
+                DetenerPuente();
 
                 string pIn = cbEntrada.SelectedItem.ToString();
                 string pOut = cbSalida.SelectedItem.ToString();
@@ -72,15 +105,13 @@ namespace KoreBridge
                 string rutaBat = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MotorPuente.bat");
                 string rutaStartup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "KoreBridgeMotor.lnk");
 
-                // El script de PowerShell lee byte a byte y lo envía al destino
                 string contenidoBat = $@"@echo off
 title MOTOR KOREBRIDGE - {pIn} a {pOut}
-echo Puente ACTIVO entre {pIn} y {pOut}. No cierres esta ventana.
+echo BRIDGE ACTIVE: {pIn} -> {pOut}. Close this to stop.
 powershell -Command ""$pIn = new-Object System.IO.Ports.SerialPort {pIn},9600,None,8,One; $pOut = new-Object System.IO.Ports.SerialPort {pOut},9600,None,8,One; $pIn.Open(); $pOut.Open(); while($true) {{ if($pIn.BytesToRead -gt 0) {{ $d = $pIn.ReadExisting(); $pOut.Write($d); }} Start-Sleep -Milliseconds 50 }}""";
 
                 File.WriteAllText(rutaBat, contenidoBat);
 
-                // Crear Acceso Directo mediante WScript dinámico
                 Type t = Type.GetTypeFromProgID("WScript.Shell");
                 dynamic shell = Activator.CreateInstance(t);
                 var shortcut = shell.CreateShortcut(rutaStartup);
@@ -89,31 +120,42 @@ powershell -Command ""$pIn = new-Object System.IO.Ports.SerialPort {pIn},9600,No
                 shortcut.WindowStyle = 7; // Minimizado
                 shortcut.Save();
 
-                Log("⚡ MOTOR INSTALADO: El puente arrancará solo con Windows.");
-                MessageBox.Show("Puente blindado con éxito. Ahora el sistema es autónomo.");
+                Log("⚡ ENGINE ARMED: Background persistence ready.");
+                txtStatus.Text = "Status: Engine Armed";
+                txtStatus.Foreground = Brushes.DeepSkyBlue;
+                MessageBox.Show("System armed. The bridge will now run automatically on startup.");
             }
-            catch (Exception ex) { MessageBox.Show("Error al blindar: " + ex.Message); }
+            catch (Exception ex) { MessageBox.Show("Deployment Error: " + ex.Message); }
         }
 
-        // --- DETENER TODO Y LIMPIAR EL INICIO DE WINDOWS ---
+        // --- RESET ENGINE: Limpieza y Desactivación de persistencia ---
         private void btnLimpiarTodo_Click(object sender, RoutedEventArgs e)
         {
             try
             {
                 DetenerPuente();
+
+                string rutaBat = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MotorPuente.bat");
                 string rutaStartup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "KoreBridgeMotor.lnk");
+                string rutaStartupVieja = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "KoreBridge.lnk");
+
+                if (File.Exists(rutaBat)) File.Delete(rutaBat);
                 if (File.Exists(rutaStartup)) File.Delete(rutaStartup);
+                if (File.Exists(rutaStartupVieja)) File.Delete(rutaStartupVieja);
 
-                var procesos = System.Diagnostics.Process.GetProcessesByName("powershell");
-                foreach (var p in procesos) p.Kill();
+                // Matar cualquier motor de PowerShell activo
+                var procesos = Process.GetProcessesByName("powershell");
+                foreach (var p in procesos) { try { p.Kill(); } catch { } }
 
-                Log("🛡️ SISTEMA LIMPIO: Se ha eliminado el arranque automático.");
-                MessageBox.Show("Arranque automático desactivado.");
+                Log("🛡️ ENGINE RESET: All persistence links removed.");
+                txtStatus.Text = "Status: System Ready";
+                txtStatus.Foreground = Brushes.Gray;
+                MessageBox.Show("Persistence cleared and background processes stopped.");
             }
-            catch (Exception ex) { Log("Error limpieza: " + ex.Message); }
+            catch (Exception ex) { Log("Reset error: " + ex.Message); }
         }
 
-        // --- PUENTE DE INTERFAZ (MANUAL) ---
+        // --- PUENTE DE INTERFAZ (MODO MANUAL) ---
         private void btnControl_Click(object sender, RoutedEventArgs e)
         {
             if (!_entrada.IsOpen)
@@ -122,6 +164,7 @@ powershell -Command ""$pIn = new-Object System.IO.Ports.SerialPort {pIn},9600,No
                 {
                     if (cbEntrada.SelectedItem == null || cbSalida.SelectedItem == null) return;
 
+                    // Guardar configuración
                     Properties.Settings.Default.PuertoIn = cbEntrada.SelectedItem.ToString();
                     Properties.Settings.Default.PuertoOut1 = cbSalida.SelectedItem.ToString();
                     Properties.Settings.Default.PuertoOut2 = cbSalida2.SelectedItem.ToString();
@@ -135,14 +178,22 @@ powershell -Command ""$pIn = new-Object System.IO.Ports.SerialPort {pIn},9600,No
                     _salida1.PortName = cbSalida.SelectedItem.ToString();
                     _salida1.BaudRate = 9600;
 
+                    if (cbSalida2.SelectedItem.ToString() != "--- NINGUNO ---")
+                    {
+                        _salida2.PortName = cbSalida2.SelectedItem.ToString();
+                        _salida2.BaudRate = 9600;
+                        _salida2.Open();
+                    }
+
                     _entrada.Open();
                     _salida1.Open();
 
                     btnControl.Content = "STOP INTERFACE BRIDGE";
                     btnControl.Background = new SolidColorBrush(Color.FromRgb(192, 57, 43));
-                    Log($"PUENTE ACTIVO (GUI): {_entrada.PortName} -> {_salida1.PortName}");
+                    Log($"GUI BRIDGE ACTIVE: {_entrada.PortName} -> {_salida1.PortName}");
+                    txtStatus.Text = "Status: Interface Monitoring Active";
                 }
-                catch (Exception ex) { Log("Error: " + ex.Message); DetenerPuente(); }
+                catch (Exception ex) { Log("Connection Error: " + ex.Message); DetenerPuente(); }
             }
             else { DetenerPuente(); }
         }
@@ -153,10 +204,10 @@ powershell -Command ""$pIn = new-Object System.IO.Ports.SerialPort {pIn},9600,No
             {
                 string data = _entrada.ReadExisting();
                 if (_salida1.IsOpen) _salida1.Write(data);
-                if (_salida2.IsOpen && _salida2.PortName != "--- NINGUNO ---") _salida2.Write(data);
-                Dispatcher.Invoke(() => Log($"Dato replicado: {data.Trim()}"));
+                if (_salida2.IsOpen) _salida2.Write(data);
+                Dispatcher.Invoke(() => Log($"Data trace: {data.Trim()}"));
             }
-            catch (Exception ex) { Dispatcher.Invoke(() => Log("Error Datos: " + ex.Message)); }
+            catch (Exception ex) { Dispatcher.Invoke(() => Log("Trace error: " + ex.Message)); }
         }
 
         private void DetenerPuente()
@@ -169,6 +220,8 @@ powershell -Command ""$pIn = new-Object System.IO.Ports.SerialPort {pIn},9600,No
             btnControl.Content = "DEPLOY INTERFACE";
             btnControl.Background = new SolidColorBrush(Color.FromRgb(16, 172, 132));
             Log("INTERFACE STOPPED.");
+            txtStatus.Text = "Status: Ready";
+            txtStatus.Foreground = Brushes.Gray;
         }
 
         private void Log(string m) { txtConsola.AppendText($"[{DateTime.Now:HH:mm:ss}] {m}\n"); txtConsola.ScrollToEnd(); }
