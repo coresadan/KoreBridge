@@ -1,11 +1,12 @@
 ﻿using System;
+using System.IO;
 using System.IO.Ports;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Collections.Generic;
-using Microsoft.Win32; // Para el Registro de Windows
-using System.Windows.Threading; // Para el Timer de auto-inicio
+using Microsoft.Win32;
+using System.Windows.Threading;
 
 namespace KoreBridge
 {
@@ -20,34 +21,18 @@ namespace KoreBridge
             InitializeComponent();
             CargarPuertosDisponibles();
 
-            // 1. Registrar para que inicie con Windows (puedes comentar esto si no lo quieres siempre)
-            ConfigurarInicioAutomatico(true);
-
-            // 2. AUTO-DEPLOY: Espera 2 segundos y activa el puente solo
+            // Auto-Deploy inicial para la interfaz (2 segundos de espera)
             DispatcherTimer autoInicioTimer = new DispatcherTimer();
             autoInicioTimer.Interval = TimeSpan.FromSeconds(2);
             autoInicioTimer.Tick += (s, e) => {
                 autoInicioTimer.Stop();
                 if (!_entrada.IsOpen)
                 {
-                    Log("Iniciando Auto-Deploy de seguridad...");
+                    Log("Iniciando Auto-Deploy de interfaz...");
                     btnControl_Click(null, null);
                 }
             };
             autoInicioTimer.Start();
-        }
-
-        private void ConfigurarInicioAutomatico(bool activar)
-        {
-            try
-            {
-                RegistryKey rk = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true);
-                if (activar)
-                    rk.SetValue("KoreBridge", System.Reflection.Assembly.GetExecutingAssembly().Location);
-                else
-                    rk.DeleteValue("KoreBridge", false);
-            }
-            catch { /* Silencioso si falla por permisos */ }
         }
 
         private void CargarPuertosDisponibles()
@@ -60,7 +45,7 @@ namespace KoreBridge
             cbSalida.ItemsSource = puertos;
             cbSalida2.ItemsSource = listaSalida2;
 
-            // RECUPERAR MEMORIA: Intentamos poner lo que el usuario eligió la última vez
+            // Recuperar memoria de puertos seleccionados anteriormente
             if (puertos.Contains(Properties.Settings.Default.PuertoIn))
                 cbEntrada.SelectedItem = Properties.Settings.Default.PuertoIn;
             else if (puertos.Length > 0) cbEntrada.SelectedIndex = 0;
@@ -74,6 +59,61 @@ namespace KoreBridge
             else cbSalida2.SelectedIndex = 0;
         }
 
+        // --- MOTOR PERSISTENTE: GENERAR BAT Y ACCESO DIRECTO ---
+        private void btnInstalarMotor_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (cbEntrada.SelectedItem == null || cbSalida.SelectedItem == null) return;
+
+                string pIn = cbEntrada.SelectedItem.ToString();
+                string pOut = cbSalida.SelectedItem.ToString();
+
+                string rutaBat = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MotorPuente.bat");
+                string rutaStartup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "KoreBridgeMotor.lnk");
+
+                // El script de PowerShell lee byte a byte y lo envía al destino
+                string contenidoBat = $@"@echo off
+title MOTOR KOREBRIDGE - {pIn} a {pOut}
+echo Puente ACTIVO entre {pIn} y {pOut}. No cierres esta ventana.
+powershell -Command ""$pIn = new-Object System.IO.Ports.SerialPort {pIn},9600,None,8,One; $pOut = new-Object System.IO.Ports.SerialPort {pOut},9600,None,8,One; $pIn.Open(); $pOut.Open(); while($true) {{ if($pIn.BytesToRead -gt 0) {{ $d = $pIn.ReadExisting(); $pOut.Write($d); }} Start-Sleep -Milliseconds 50 }}""";
+
+                File.WriteAllText(rutaBat, contenidoBat);
+
+                // Crear Acceso Directo mediante WScript dinámico
+                Type t = Type.GetTypeFromProgID("WScript.Shell");
+                dynamic shell = Activator.CreateInstance(t);
+                var shortcut = shell.CreateShortcut(rutaStartup);
+                shortcut.TargetPath = rutaBat;
+                shortcut.WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory;
+                shortcut.WindowStyle = 7; // Minimizado
+                shortcut.Save();
+
+                Log("⚡ MOTOR INSTALADO: El puente arrancará solo con Windows.");
+                MessageBox.Show("Puente blindado con éxito. Ahora el sistema es autónomo.");
+            }
+            catch (Exception ex) { MessageBox.Show("Error al blindar: " + ex.Message); }
+        }
+
+        // --- DETENER TODO Y LIMPIAR EL INICIO DE WINDOWS ---
+        private void btnLimpiarTodo_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                DetenerPuente();
+                string rutaStartup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "KoreBridgeMotor.lnk");
+                if (File.Exists(rutaStartup)) File.Delete(rutaStartup);
+
+                var procesos = System.Diagnostics.Process.GetProcessesByName("powershell");
+                foreach (var p in procesos) p.Kill();
+
+                Log("🛡️ SISTEMA LIMPIO: Se ha eliminado el arranque automático.");
+                MessageBox.Show("Arranque automático desactivado.");
+            }
+            catch (Exception ex) { Log("Error limpieza: " + ex.Message); }
+        }
+
+        // --- PUENTE DE INTERFAZ (MANUAL) ---
         private void btnControl_Click(object sender, RoutedEventArgs e)
         {
             if (!_entrada.IsOpen)
@@ -82,13 +122,11 @@ namespace KoreBridge
                 {
                     if (cbEntrada.SelectedItem == null || cbSalida.SelectedItem == null) return;
 
-                    // GUARDAR MEMORIA: Guardamos los puertos actuales para la próxima vez
                     Properties.Settings.Default.PuertoIn = cbEntrada.SelectedItem.ToString();
                     Properties.Settings.Default.PuertoOut1 = cbSalida.SelectedItem.ToString();
                     Properties.Settings.Default.PuertoOut2 = cbSalida2.SelectedItem.ToString();
                     Properties.Settings.Default.Save();
 
-                    // Configurar Puertos
                     _entrada.PortName = cbEntrada.SelectedItem.ToString();
                     _entrada.BaudRate = 9600;
                     _entrada.DataReceived -= Puerto_DataReceived;
@@ -97,49 +135,28 @@ namespace KoreBridge
                     _salida1.PortName = cbSalida.SelectedItem.ToString();
                     _salida1.BaudRate = 9600;
 
-                    string? out2Name = cbSalida2.SelectedItem?.ToString();
-                    bool usaSalida2 = out2Name != null && out2Name != "--- NINGUNO ---";
-
                     _entrada.Open();
                     _salida1.Open();
 
-                    if (usaSalida2)
-                    {
-                        _salida2.PortName = out2Name;
-                        _salida2.BaudRate = 9600;
-                        _salida2.Open();
-                    }
-
-                    btnControl.Content = "STOP BRIDGE";
-                    btnControl.Background = Brushes.DarkRed;
-                    Log($"PUENTE ACTIVO: {_entrada.PortName} -> {_salida1.PortName}" + (usaSalida2 ? $" y {out2Name}" : ""));
+                    btnControl.Content = "STOP INTERFACE BRIDGE";
+                    btnControl.Background = new SolidColorBrush(Color.FromRgb(192, 57, 43));
+                    Log($"PUENTE ACTIVO (GUI): {_entrada.PortName} -> {_salida1.PortName}");
                 }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("Error al conectar: " + ex.Message);
-                    DetenerPuente();
-                }
+                catch (Exception ex) { Log("Error: " + ex.Message); DetenerPuente(); }
             }
-            else
-            {
-                DetenerPuente();
-            }
+            else { DetenerPuente(); }
         }
 
         private void Puerto_DataReceived(object sender, SerialDataReceivedEventArgs e)
         {
             try
             {
-                // Usamos ReadLine o ReadExisting dependiendo de tu pistola
                 string data = _entrada.ReadExisting();
-
-                // REPLICAR: Enviamos con WriteLine para forzar el "Enter" en los programas destino
-                if (_salida1.IsOpen) _salida1.WriteLine(data);
-                if (_salida2.IsOpen) _salida2.WriteLine(data);
-
-                Dispatcher.Invoke(() => Log($"Dato enviado: {data.Trim()}"));
+                if (_salida1.IsOpen) _salida1.Write(data);
+                if (_salida2.IsOpen && _salida2.PortName != "--- NINGUNO ---") _salida2.Write(data);
+                Dispatcher.Invoke(() => Log($"Dato replicado: {data.Trim()}"));
             }
-            catch (Exception ex) { Dispatcher.Invoke(() => Log("Error: " + ex.Message)); }
+            catch (Exception ex) { Dispatcher.Invoke(() => Log("Error Datos: " + ex.Message)); }
         }
 
         private void DetenerPuente()
@@ -149,9 +166,9 @@ namespace KoreBridge
             if (_salida1.IsOpen) _salida1.Close();
             if (_salida2.IsOpen) _salida2.Close();
 
-            btnControl.Content = "DEPLOY BRIDGE";
+            btnControl.Content = "DEPLOY INTERFACE";
             btnControl.Background = new SolidColorBrush(Color.FromRgb(16, 172, 132));
-            Log("PUENTE DETENIDO.");
+            Log("INTERFACE STOPPED.");
         }
 
         private void Log(string m) { txtConsola.AppendText($"[{DateTime.Now:HH:mm:ss}] {m}\n"); txtConsola.ScrollToEnd(); }

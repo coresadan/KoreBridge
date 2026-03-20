@@ -1,11 +1,7 @@
 ﻿<Window x:Class="KoreBridge.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:KoreBridge"
-        mc:Ignorable="d"
-        Title="KoreBridge | Industrial Gateway" Height="700" Width="450"
+        Title="KoreBridge | Industrial Gateway" Height="800" Width="450"
         WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
         Background="#F4F7F9">
 
@@ -52,7 +48,7 @@
                     <Label Content="VIRTUAL BRIDGE 2 (Secondary)" Style="{StaticResource ModernLabel}"/>
                     <ComboBox x:Name="cbSalida2" Height="35" Margin="0,5" VerticalContentAlignment="Center"/>
 
-                    <Button x:Name="btnControl" Content="DEPLOY BRIDGE" Height="50" Margin="0,20,0,0" 
+                    <Button x:Name="btnControl" Content="DEPLOY INTERFACE" Height="50" Margin="0,20,0,0" 
                             Background="#10AC84" Foreground="White" FontSize="14" FontWeight="Bold" 
                             Cursor="Hand" Click="btnControl_Click">
                         <Button.Style>
@@ -72,12 +68,30 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="LIVE DATA STREAM" Margin="5,30,0,5" FontSize="11" FontWeight="Bold" Foreground="#8395A7"/>
+            <TextBlock Text="LIVE DATA STREAM" Margin="5,20,0,5" FontSize="11" FontWeight="Bold" Foreground="#8395A7"/>
             <Border Background="#1E272E" CornerRadius="10" Padding="10">
-                <TextBox x:Name="txtConsola" Height="150" Background="Transparent" Foreground="#00D2D3" 
+                <TextBox x:Name="txtConsola" Height="100" Background="Transparent" Foreground="#00D2D3" 
                          BorderThickness="0" FontFamily="Consolas" FontSize="12"
                          IsReadOnly="True" VerticalScrollBarVisibility="Auto" 
                          TextWrapping="Wrap" VerticalContentAlignment="Top"/>
+            </Border>
+
+            <TextBlock Text="SYSTEM PERSISTENCE" Margin="5,20,0,5" FontSize="11" FontWeight="Bold" Foreground="#8395A7"/>
+            <Border Background="#CFD8DC" CornerRadius="15" Padding="15">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Button x:Name="btnInstalarMotor" Content="⚡ ARM BRIDGE" Grid.Column="0" Height="40" Margin="5"
+                            Background="#2980b9" Foreground="White" FontWeight="Bold" Cursor="Hand"
+                            Click="btnInstalarMotor_Click"/>
+
+                    <Button x:Name="btnLimpiarTodo" Content="🛡️ RESET ENGINE" Grid.Column="1" Height="40" Margin="5"
+                            Background="#7f8c8d" Foreground="White" FontWeight="Bold" Cursor="Hand"
+                            Click="btnLimpiarTodo_Click"/>
+                </Grid>
             </Border>
 
             <TextBlock x:Name="txtStatus" Text="Status: System Ready" HorizontalAlignment="Right" Margin="0,10,5,0" FontSize="10" Foreground="#A4B0BE"/>
